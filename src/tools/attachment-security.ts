@@ -1,3 +1,7 @@
+import { constants, type BigIntStats } from "node:fs";
+import { lstat, open, realpath } from "node:fs/promises";
+import { isAbsolute, relative, sep } from "node:path";
+
 /** Official Discord CDN hosts used by attachment URLs from discord_read_messages. */
 export const DISCORD_OFFICIAL_ATTACHMENT_HOSTS = [
   "cdn.discordapp.com",
@@ -125,4 +129,89 @@ export function decodeAttachmentData(
     );
   }
   return buf;
+}
+
+/**
+ * Directories `path` attachments may be read from.
+ * `DISCORD_ATTACHMENT_ALLOWED_DIRS`: comma-separated absolute directories. Empty (default) disables `path`.
+ */
+export function resolveAllowedAttachmentDirs(
+  env: NodeJS.ProcessEnv = process.env
+): string[] {
+  const dirs = (env.DISCORD_ATTACHMENT_ALLOWED_DIRS ?? "").split(",").map((d) => d.trim()).filter(Boolean);
+  for (const dir of dirs) {
+    if (!isAbsolute(dir)) {
+      throw new Error(`Invalid DISCORD_ATTACHMENT_ALLOWED_DIRS entry: ${dir}. Use absolute paths`);
+    }
+  }
+  return dirs;
+}
+
+function isInside(dir: string, file: string): boolean {
+  const rel = relative(dir, file);
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
+/** Refuse a symlink, and do not wait for a writer on a named pipe. Windows defines neither flag. */
+const ATTACHMENT_OPEN_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+
+/** Whether a resolved path still leads, without any symlink, to the file that was opened. */
+async function stillLeadsTo(file: string, opened: BigIntStats): Promise<boolean> {
+  const resolved = await realpath(file).catch(() => null);
+  const current = await lstat(file, { bigint: true }).catch(() => null);
+  if (resolved !== file || current === null || current.ino !== opened.ino) {
+    return false;
+  }
+  // Windows reports dev as 0 for a path but not for an open file.
+  return process.platform === "win32" || current.dev === opened.dev;
+}
+
+/**
+ * Read a local attachment, only from DISCORD_ATTACHMENT_ALLOWED_DIRS.
+ * Both sides are resolved first, so neither `..` nor a symlink can leave an allowed directory.
+ * The file is opened once, then checked again and read through that handle, in case it was replaced meanwhile.
+ */
+export async function readAttachmentFile(
+  path: string,
+  env: NodeJS.ProcessEnv = process.env
+): Promise<Buffer> {
+  const allowed = resolveAllowedAttachmentDirs(env);
+  if (allowed.length === 0) {
+    throw new Error("Local path attachments are disabled. Set DISCORD_ATTACHMENT_ALLOWED_DIRS to enable them");
+  }
+
+  // Same error for every case, so the tool cannot be used to probe which files exist.
+  const notAllowed = () => new Error(
+    `Attachment path not found or not allowed: ${path}. ` +
+      `Allowed directories (DISCORD_ATTACHMENT_ALLOWED_DIRS): ${allowed.join(", ")}`
+  );
+
+  const file = await realpath(path).catch(() => null);
+  const dirs = await Promise.all(allowed.map((d) => realpath(d).catch(() => null)));
+  if (file === null || !dirs.some((d) => d !== null && isInside(d, file))) {
+    throw notAllowed();
+  }
+
+  const handle = await open(file, ATTACHMENT_OPEN_FLAGS).catch(() => null);
+  if (handle === null) {
+    throw notAllowed();
+  }
+  try {
+    const info = await handle.stat({ bigint: true });
+    if (!(await stillLeadsTo(file, info))) {
+      throw notAllowed();
+    }
+    if (!info.isFile()) {
+      throw new Error(`Attachment path is not a regular file: ${path}`);
+    }
+    const maxBytes = resolveMaxAttachmentBytes(env);
+    if (maxBytes !== null && info.size > maxBytes) {
+      throw new Error(
+        `Attachment file exceeds maximum size of ${maxBytes} bytes (DISCORD_ATTACHMENT_MAX_MB)`
+      );
+    }
+    return await handle.readFile();
+  } finally {
+    await handle.close();
+  }
 }

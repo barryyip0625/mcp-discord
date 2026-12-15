@@ -198,22 +198,30 @@ MCP_AUTH_TOKEN=your_mcp_auth_token node build/app.js --transport http --port 300
 
 ### Attachment security
 
-`discord_send` can attach files via https `url` or base64 `data`. URL fetches are limited to an allowlist so the server does not become an open SSRF proxy.
+`discord_send` can attach files via https `url`, base64 `data` or a local `path`. URL fetches are limited to an allowlist so the server does not become an open SSRF proxy. Local paths are disabled until you list the directories files may be read from.
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | *(official Discord CDNs)* | always on | `cdn.discordapp.com`, `media.discordapp.net` |
 | `DISCORD_ATTACHMENT_ALLOWED_HOSTS` | *(empty)* | Extra custom hosts (comma-separated), or `*` for any https host |
 | `DISCORD_ATTACHMENT_INCLUDE_DISCORD_CDN` | `true` | Set `false` / `0` to disable official Discord CDNs (custom hosts only) |
-| `DISCORD_ATTACHMENT_MAX_MB` | `25` | Max decoded base64 size in MiB; `0` disables the cap (not recommended) |
+| `DISCORD_ATTACHMENT_ALLOWED_DIRS` | *(empty)* | Absolute directories (comma-separated) that `path` attachments may be read from; empty disables `path` |
+| `DISCORD_ATTACHMENT_MAX_MB` | `25` | Max size of `data` and `path` attachments in MiB; `0` disables the cap (not recommended) |
 
 Effective allowlist = official Discord CDNs (unless disabled) ∪ custom hosts. `*` replaces the list and allows any https host.
+
+`path` is read on the machine running the server, not on the client's. It is resolved before the check, so `..` and symlinks cannot leave an allowed directory. Every client of the server can send any file of these directories to Discord: list a dedicated folder rather than your home, above all with the HTTP transport.
+
+With Docker, `path` is a path inside the container: mount the folder and list the mounted path, e.g. `-v /home/me/screenshots:/attachments:ro -e DISCORD_ATTACHMENT_ALLOWED_DIRS=/attachments`.
 
 ```bash
 # Official CDNs + your image host
 export DISCORD_ATTACHMENT_ALLOWED_HOSTS=images.example.com
 
-# Tighten base64 uploads
+# Allow local files from one folder
+export DISCORD_ATTACHMENT_ALLOWED_DIRS=/home/me/screenshots
+
+# Tighten base64 and local file uploads
 export DISCORD_ATTACHMENT_MAX_MB=10
 
 # Custom hosts only (no Discord CDN)
@@ -321,7 +329,7 @@ Important notes:
 
 - `discord_login`: Login to Discord using the configured token
 - `discord_list_servers`: List all Discord servers the bot is a member of
-- `discord_send`: Send a message to a specified channel (optionally as a reply, optionally with up to 10 `embeds` and/or up to 10 file `attachments` as https `url` or base64 `data` — `message` may then be empty); returns the sent message ID and URL. See [Attachment security](#attachment-security) for URL allowlist and size limits.
+- `discord_send`: Send a message to a specified channel (optionally as a reply, optionally with up to 10 `embeds` and/or up to 10 file `attachments` as https `url`, base64 `data` or local `path` — `message` may then be empty); returns the sent message ID and URL. See [Attachment security](#attachment-security) for URL and directory allowlists and size limits.
 - `discord_get_server_info`: Get Discord server information
 
 ### Channel Management

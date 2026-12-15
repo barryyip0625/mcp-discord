@@ -1,3 +1,4 @@
+import { isAbsolute } from "node:path";
 import { z } from "zod";
 
 export const DiscordLoginSchema = z.object({
@@ -30,10 +31,11 @@ export const AttachmentSchema = z.object({
     name: z.string().min(1).describe("File name including extension, e.g. chart.png."),
     url: z.string().url().refine(u => u.startsWith("https://"), "Attachment URL must use https").describe("https URL of the file to attach.").optional(),
     data: z.string().min(1).describe("Base64-encoded file content.").optional(),
+    path: z.string().refine(p => isAbsolute(p), "Attachment path must be absolute").describe("Absolute path of a file on the machine running the server, inside a DISCORD_ATTACHMENT_ALLOWED_DIRS directory.").optional(),
     description: z.string().max(1024).describe("Alt text for the attachment.").optional()
-}).refine(a => (a.url ? 1 : 0) + (a.data ? 1 : 0) === 1, {
-    message: "Provide exactly one of url or data for each attachment"
-}).describe("A file to attach: either an https URL or base64 data, plus a file name.");
+}).refine(a => [a.url, a.data, a.path].filter(Boolean).length === 1, {
+    message: "Provide exactly one of url, data or path for each attachment"
+}).describe("A file to attach: an https URL, base64 data or a local path, plus a file name.");
 
 export const SendMessageSchema = z.object({
     channelId: z.string().describe("The ID of the channel to send the message to."),
