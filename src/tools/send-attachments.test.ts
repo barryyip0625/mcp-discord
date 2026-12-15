@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { sendMessageHandler } from './send-message.js';
 import { SendMessageSchema } from '../schemas.js';
 
@@ -47,9 +50,14 @@ describe('discord_send attachments', () => {
     expect(channel.send.mock.calls[0][0].files).toBeUndefined();
   });
 
-  it('rejects attachments with both or neither of url and data', () => {
+  it('rejects attachments without exactly one of url, data and path', () => {
     expect(() => SendMessageSchema.parse({ channelId: 'c', message: '', attachments: [{ name: 'a.png' }] })).toThrow();
     expect(() => SendMessageSchema.parse({ channelId: 'c', message: '', attachments: [{ name: 'a.png', data: 'AAAA', url: 'https://x.test/a.png' }] })).toThrow();
+    expect(() => SendMessageSchema.parse({ channelId: 'c', message: '', attachments: [{ name: 'a.png', data: 'AAAA', path: '/tmp/a.png' }] })).toThrow();
+  });
+
+  it('rejects a relative path', () => {
+    expect(() => SendMessageSchema.parse({ channelId: 'c', message: '', attachments: [{ name: 'a.png', path: 'a.png' }] })).toThrow(/absolute/);
   });
 
   it('rejects non-https URLs and more than 10 attachments', () => {
@@ -67,5 +75,43 @@ describe('discord_send attachments', () => {
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toMatch(/not allowed|Attachment URL host/i);
     expect(channel.send).not.toHaveBeenCalled();
+  });
+
+  describe('local path', () => {
+    const saved = process.env.DISCORD_ATTACHMENT_ALLOWED_DIRS;
+    let dir: string;
+
+    beforeEach(async () => {
+      dir = await mkdtemp(join(tmpdir(), 'mcp-discord-'));
+      await writeFile(join(dir, 'a.png'), 'png-bytes');
+    });
+
+    afterEach(async () => {
+      if (saved === undefined) delete process.env.DISCORD_ATTACHMENT_ALLOWED_DIRS;
+      else process.env.DISCORD_ATTACHMENT_ALLOWED_DIRS = saved;
+      await rm(dir, { recursive: true, force: true });
+    });
+
+    const send = () => sendMessageHandler({
+      channelId: 'channel123',
+      message: '',
+      attachments: [{ name: 'a.png', path: join(dir, 'a.png'), description: 'alt text' }]
+    }, { client: mockClient });
+
+    it('uploads a file of an allowed directory as a Buffer', async () => {
+      process.env.DISCORD_ATTACHMENT_ALLOWED_DIRS = dir;
+      expect((await send()).isError).toBeUndefined();
+      const [file] = channel.send.mock.calls[0][0].files;
+      expect(file.attachment.toString()).toBe('png-bytes');
+      expect(file).toMatchObject({ name: 'a.png', description: 'alt text' });
+    });
+
+    it('sends nothing when local paths are not enabled', async () => {
+      delete process.env.DISCORD_ATTACHMENT_ALLOWED_DIRS;
+      const result = await send();
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toMatch(/DISCORD_ATTACHMENT_ALLOWED_DIRS/);
+      expect(channel.send).not.toHaveBeenCalled();
+    });
   });
 });

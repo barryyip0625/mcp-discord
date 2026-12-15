@@ -1,7 +1,7 @@
 import { SendMessageSchema, EditMessageSchema, ForwardMessageSchema } from '../schemas.js';
 import { ToolHandler } from './types.js';
 import { handleDiscordError } from "../errorHandler.js";
-import { assertAttachmentUrlAllowed, decodeAttachmentData } from "./attachment-security.js";
+import { assertAttachmentUrlAllowed, decodeAttachmentData, readAttachmentFile } from "./attachment-security.js";
 
 export const sendMessageHandler: ToolHandler = async (args, { client }) => {
   const { channelId, message, replyToMessageId, embeds, attachments } = SendMessageSchema.parse(args);
@@ -57,18 +57,24 @@ export const sendMessageHandler: ToolHandler = async (args, { client }) => {
       }
 
       // Upload files: discord.js accepts a URL string or a Buffer as attachment source.
-      // URL hosts are allowlisted by default (see attachment-security) to limit SSRF.
+      // URL hosts and local directories are allowlisted (see attachment-security).
       if (attachments && attachments.length > 0) {
-        messageOptions.files = attachments.map(a => {
-          if (a.url) {
-            assertAttachmentUrlAllowed(a.url);
+        messageOptions.files = await Promise.all(attachments.map(async a => {
+          let attachment: string | Buffer;
+          if (a.path) {
+            attachment = await readAttachmentFile(a.path);
+          } else if (a.data) {
+            attachment = decodeAttachmentData(a.data);
+          } else {
+            assertAttachmentUrlAllowed(a.url!);
+            attachment = a.url!;
           }
           return {
-            attachment: a.data ? decodeAttachmentData(a.data) : a.url!,
+            attachment,
             name: a.name,
             ...(a.description ? { description: a.description } : {})
           };
-        });
+        }));
       }
 
       const sent = await channel.send(messageOptions);

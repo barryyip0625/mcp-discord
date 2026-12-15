@@ -105,13 +105,14 @@ export const toolList = [
         attachments: {
           type: "array",
           maxItems: 10,
-          description: "Up to 10 files (e.g. images) to upload with the message. Each needs a name and exactly one of url (official Discord CDNs plus optional custom hosts) or data (base64; size capped by DISCORD_ATTACHMENT_MAX_MB, default 25).",
+          description: "Up to 10 files (e.g. images) to upload with the message. Each needs a name and exactly one of url (official Discord CDNs plus optional custom hosts), data (base64) or path (local file, only inside DISCORD_ATTACHMENT_ALLOWED_DIRS). data and path are capped by DISCORD_ATTACHMENT_MAX_MB, default 25.",
           items: {
             type: "object",
             properties: {
               name: { type: "string", description: "File name including extension, e.g. chart.png" },
               url: { type: "string", format: "uri", description: "https URL of the file; downloaded and re-uploaded. Official Discord CDNs are allowed by default; add custom hosts with DISCORD_ATTACHMENT_ALLOWED_HOSTS" },
               data: { type: "string", description: "Base64-encoded file content (decoded size capped by DISCORD_ATTACHMENT_MAX_MB, default 25 MiB; 0 disables)" },
+              path: { type: "string", description: "Absolute path of a file on the machine running the server. Disabled unless the file is inside a directory listed in DISCORD_ATTACHMENT_ALLOWED_DIRS; same size cap as data" },
               description: { type: "string", maxLength: 1024, description: "Alt text for the attachment" }
             },
             required: ["name"]
