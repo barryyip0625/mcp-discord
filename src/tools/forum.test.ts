@@ -6,7 +6,8 @@ import {
   getForumPostHandler, 
   replyToForumHandler, 
   deleteForumPostHandler,
-  updateForumPostHandler
+  updateForumPostHandler,
+  setForumTagsHandler
 } from './forum.js';
 import { 
   GetForumChannelsSchema, 
@@ -648,5 +649,28 @@ describe('deleteForumPostHandler', () => {
 
     expect(mockThread.delete).toHaveBeenCalledWith('Spam content');
     expect(result.content[0].text).toBe('Successfully deleted forum post/thread with ID: thread123');
+  });
+});
+describe('setForumTagsHandler', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockClient.isReady.mockReturnValue(true);
+  });
+
+  it('keeps the id of each existing tag so Discord does not strip it from every post', async () => {
+    const setAvailableTags = jest.fn();
+    mockChannelsManager.fetch.mockResolvedValue({ ...mockForumChannel, setAvailableTags });
+
+    const result = await setForumTagsHandler({
+      forumChannelId: 'forum123',
+      tags: [{ name: 'help' }, { name: 'discussion' }, { name: 'later', emoji: '⏳' }]
+    }, mockContext);
+
+    expect(result.isError).toBeUndefined();
+    expect(setAvailableTags).toHaveBeenCalledWith([
+      { id: 'tag1', name: 'help', moderated: false, emoji: null },
+      { id: 'tag2', name: 'discussion', moderated: false, emoji: null },
+      { id: undefined, name: 'later', moderated: false, emoji: { name: '⏳' } }
+    ]);
   });
 });

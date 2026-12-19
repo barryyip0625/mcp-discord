@@ -421,7 +421,9 @@ export const setForumTagsHandler: ToolHandler = async (args, { client }) => {
     }
 
     const forumChannel = channel as ForumChannel;
+    const existingIds = new Map(forumChannel.availableTags.map(tag => [tag.name, tag.id]));
     const newTags = tags.map(tag => ({
+      id: existingIds.get(tag.name),
       name: tag.name,
       moderated: tag.moderated ?? false,
       emoji: tag.emoji ? { name: tag.emoji } : null
