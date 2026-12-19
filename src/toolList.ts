@@ -360,7 +360,7 @@ export const toolList = [
   },
   {
     name: "discord_set_forum_tags",
-    description: "Sets the available tags for a Discord forum channel. Replaces all existing tags.",
+    description: "Sets the available tags for a Discord forum channel. Pass the full list: an existing tag is matched by name and keeps its ID, an existing tag left out is deleted and removed from every post.",
     inputSchema: {
       type: "object",
       properties: {

@@ -188,7 +188,7 @@ export const SetForumTagsSchema = z.object({
         emoji: z.string().describe("Unicode emoji for the tag (e.g. '🔬').").optional(),
         moderated: z.boolean().describe("Whether only moderators can apply this tag (default: false).").optional()
     }))
-}).describe("Sets the available tags for a Discord forum channel. Replaces all existing tags.");
+}).describe("Sets the available tags for a Discord forum channel. Pass the full list: an existing tag is matched by name and keeps its ID, an existing tag left out is deleted and removed from every post.");
 
 export const EditMessageSchema = z.object({
     channelId: z.string(),
